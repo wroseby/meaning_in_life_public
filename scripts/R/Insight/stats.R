@@ -1,0 +1,93 @@
+# SCRIPT TO DO STATISTICAL TESTING OF MLQ SCORES #
+
+# Load packages
+library(psych)
+library(ggplot2)
+library(nlme)
+library(emmeans)
+library(psych)
+library(dplyr)
+
+# Create function to perform model diagnostics
+model_diag = function(model){
+  plots = list()
+  plots[['residuals vs fitted']] = plot(model)
+  plot(density(model[['residuals']]), main='Residuals')
+  plots[['residual distribution']] = recordPlot()
+  plot(density(model[["coefficients"]][["random"]][["ID"]]), main='Random effects coefficients')
+  plots[['rand coefs distribution']] = recordPlot()
+  plots[['Q-Q']] = qqnorm(model)
+  return(plots)
+}
+
+# Cohen's d, baseline vs 2 weeks for each condition
+cohen.d(MLQ ~ time + condition) 
+
+# Set factor contrasts
+contrasts(MLQ$time) = contr.treatment
+contrasts(MLQ$condition) = contr.treatment
+
+# MLQ-P
+
+# Examine score densities
+ggplot(MLQ, aes(x = presence)) +
+  geom_density(linewidth=1)+
+  labs(x='MLQ Presence', y='Density')+
+  facet_wrap(vars(time, condition), ncol = 1)
+
+# Fit mixed linear model of MLQ presence predicted by time*condition with random intercepts, no correlation structure
+MLQ_p_lme = lme(presence ~ time*condition, 
+                random = ~1|ID, 
+                correlation = NULL,
+                data = MLQ, 
+                na.action = 'na.omit')
+
+# Model diagnostics
+MLQ_p_lme_diag = model_diag(MLQ_p_lme)
+# print each list element to check
+
+# Model testing
+anova.lme(MLQ_p_lme, type='marginal') # analysis of deviance
+summary(MLQ_p_lme) # full model summary
+intervals(MLQ_p_lme) # for 95% coefficient confidence intervals
+
+# Model EMM contrasts
+EMM = emmeans(MLQ_p_lme, pairwise ~ time*condition, adjust = 'tukey') # store pairwise tukey tests
+summary(EMM) # print summary of pairwise tukey tests
+EMM_cont = as.data.frame(EMM$contrasts) # get contrasts
+EMM_conf = confint(EMM) # get confidence intervals
+EMM_conf = as.data.frame(EMM_conf$contrasts) # CI for contrasts only
+EMM_size = eff_size(EMM$emmeans, # estimated means contrast effect size
+                    sigma=sqrt(as.numeric(VarCorr(MLQ_p_lme)[1]) + as.numeric(VarCorr(MLQ_p_lme)[2])), # population SD estimate
+                    edf = 842, # estimated degrees freedom
+                    method='pairwise')
+EMM_full = merge(EMM_cont, EMM_conf) # create full set of emm values
+EMM_full = arrange(EMM_full, desc(contrast)) # order values
+EMM_full$effect.size = arrange(as.data.frame(EMM_size), desc(contrast))$effect.size # add emm effect sizes in order
+EMM_full # print
+write.csv(EMM_full, file='stats_MLQ_p_emms.csv') # write to .csv
+
+
+# MLQ-s
+
+# Examine score densities
+ggplot(MLQ, aes(x = search)) +
+  geom_density(linewidth=1)+
+  labs(x='MLQ Search', y='Density')+
+  facet_wrap(vars(time, condition), ncol = 1)
+
+# Fit mixed linear model of MLQ presence predicted by time*condition with random intercepts, no correlation structure
+MLQ_s_lme = lme(search ~ time*condition, 
+                random = ~1|ID, 
+                correlation = NULL,
+                data = MLQ, 
+                na.action = 'na.omit')
+
+# Model diagnostics
+MLQ_s_lme_diag = model_diag(MLQ_s_lme)
+# print each list element to check
+
+# Model testing
+anova.lme(MLQ_s_lme, type='marginal') # analysis of deviance
+summary(MLQ_s_lme) # full model summary
+intervals(MLQ_s_lme) # for 95% coefficient confidence intervals
